@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+case "${1:-}" in
+  linux|ci) ;;
+  *) echo 'usage: e2e/run linux|ci' >&2; exit 2 ;;
+esac
+
+# Build a packet with just the service, its API checker and the journey.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+inputs=$work/org-e2e/inputs
+mkdir -p "$inputs"
+cp e2e/journey.sh "$work/org-e2e/"
+cp scripts/offline-smoke.sh "$inputs/"
+export GOOS=linux GOARCH=amd64 CGO_ENABLED=0
+go build -buildvcs=false -trimpath -o "$inputs/lachesis" ./cmd/lachesis
+go build -buildvcs=false -trimpath -o "$inputs/smokecheck" ./scripts/smokecheck.go
+
+if [ "$1" = ci ]; then
+  ORG_E2E_INPUTS="$inputs" sh "$work/org-e2e/journey.sh"
+else
+  python3 "${ORG_E2E_RUNNER:-/mnt/shared-workspace/shared/ops/org-e2e-regiment/org-e2e}" run "$work" linux
+fi

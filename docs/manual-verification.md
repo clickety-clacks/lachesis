@@ -20,3 +20,17 @@ a real response.
 
 Any credential loss, disclosure, inference request, misleading headroom, or failed CLI
 access blocks release.
+
+## Automated offline service journey
+
+Pull requests and pushes to `main` build and exercise the Linux service on a
+fresh CI runner. Run `./e2e/run ci` to repeat it on x86-64 Linux with Go and
+`ss` or `lsof`. The journey starts `lachesis serve` on an ephemeral loopback
+port with an empty registry, a disposable home and an empty executable search
+path. It checks health, help discovery, the usage error and redaction, then
+stops the service and removes its state.
+
+From a client configured for the shared Ops runner, `./e2e/run linux` submits
+the same binaries and journey to a disposable Linux guest. If needed, set
+`ORG_E2E_RUNNER` to the shared `org-e2e` script. The allocation owns the guest
+and releases it after the run. Only the journey and its inputs are staged.
