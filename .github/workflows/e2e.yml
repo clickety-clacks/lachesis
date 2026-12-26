@@ -19,4 +19,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: ./e2e/run ci
+      - name: Run offline journey and verify scratch cleanup
+        run: |
+          export TMPDIR="$(mktemp -d "$RUNNER_TEMP/journey.XXXXXX")"
+          ./e2e/run ci
+          rmdir "$TMPDIR"

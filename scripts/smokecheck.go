@@ -15,14 +15,14 @@ import (
 
 type accountCounts struct {
 	Total          *int `json:"total"`
-	Ready          int `json:"ready"`
-	Degraded       int `json:"degraded"`
-	ReauthRequired int `json:"reauth_required"`
-	Unknown        int `json:"unknown"`
+	Ready          int  `json:"ready"`
+	Degraded       int  `json:"degraded"`
+	ReauthRequired int  `json:"reauth_required"`
+	Unknown        int  `json:"unknown"`
 }
 
 type providerHealth struct {
-	CLIAvailable *bool          `json:"cli_available"`
+	CLIAvailable *bool         `json:"cli_available"`
 	Accounts     accountCounts `json:"accounts"`
 }
 
