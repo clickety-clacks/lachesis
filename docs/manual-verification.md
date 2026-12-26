@@ -30,7 +30,7 @@ port with an empty registry, a disposable home and an empty executable search
 path. It checks health, help discovery, the usage error and redaction, then
 stops the service and removes its state.
 
-From a client configured for the shared Ops runner, `./e2e/run linux` submits
-the same binaries and journey to a disposable Linux guest. If needed, set
-`ORG_E2E_RUNNER` to the shared `org-e2e` script. The allocation owns the guest
+On a submission client, set `ORG_E2E_RUNNER` to the absolute path of the
+shared `org-e2e` script. Run `./e2e/run linux` to initialize its scaffold and
+submit the same binaries and journey to a disposable Linux guest. The allocation owns the guest
 and releases it after the run. Only the journey and its inputs are staged.
