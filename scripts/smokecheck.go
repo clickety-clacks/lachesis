@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,7 +14,7 @@ import (
 )
 
 type accountCounts struct {
-	Total          int `json:"total"`
+	Total          *int `json:"total"`
 	Ready          int `json:"ready"`
 	Degraded       int `json:"degraded"`
 	ReauthRequired int `json:"reauth_required"`
@@ -21,7 +22,7 @@ type accountCounts struct {
 }
 
 type providerHealth struct {
-	CLIAvailable bool          `json:"cli_available"`
+	CLIAvailable *bool          `json:"cli_available"`
 	Accounts     accountCounts `json:"accounts"`
 }
 
@@ -58,21 +59,32 @@ type errorResponse struct {
 }
 
 func main() {
-	if len(os.Args) != 2 && len(os.Args) != 4 {
-		fatalf("usage: smokecheck base-url [version commit]")
+	offline := flag.Bool("offline", false, "require provider CLIs to be unavailable")
+	flag.Parse()
+	if flag.NArg() != 1 && flag.NArg() != 3 {
+		fatalf("usage: smokecheck [-offline] base-url [version commit]")
 	}
 	wantVersion, wantCommit := "development", "unknown"
-	if len(os.Args) == 4 {
-		wantVersion, wantCommit = os.Args[2], os.Args[3]
+	if flag.NArg() == 3 {
+		wantVersion, wantCommit = flag.Arg(1), flag.Arg(2)
 	}
-	base := strings.TrimRight(os.Args[1], "/")
+	base := strings.TrimRight(flag.Arg(0), "/")
 	var health healthResponse
 	healthRaw := get(base+"/api/v1/health", http.StatusOK, &health)
 	if health.Status != "ready" || health.Version != wantVersion || health.Commit != wantCommit {
 		fatalf("invalid health status, version, or commit")
 	}
-	if len(health.Providers) != 2 || health.Providers["codex"].Accounts.Total != 0 || health.Providers["claude"].Accounts.Total != 0 {
-		fatalf("invalid empty-registry provider health")
+	if len(health.Providers) != 2 {
+		fatalf("unexpected provider count")
+	}
+	for _, name := range []string{"codex", "claude"} {
+		provider, ok := health.Providers[name]
+		if !ok || provider.Accounts.Total == nil || *provider.Accounts.Total != 0 {
+			fatalf("expected empty registry for %s", name)
+		}
+		if *offline && (provider.CLIAvailable == nil || *provider.CLIAvailable) {
+			fatalf("expected offline health to report %s CLI unavailable", name)
+		}
 	}
 	wantLinks := map[string]string{"accounts": "/api/v1/accounts", "usage": "/api/v1/usage", "help": "/api/v1/help"}
 	for key, want := range wantLinks {

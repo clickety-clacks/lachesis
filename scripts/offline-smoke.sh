@@ -51,7 +51,7 @@ while :; do
   sleep 0.1
 done
 
-env -i HOME="$smoke_dir/home" "$check" "$base_url"
+env -i HOME="$smoke_dir/home" "$check" -offline "$base_url"
 kill "$pid"; wait "$pid"; pid=''
 if grep -Eiq 'SMOKE_SECRET_SENTINEL|access_token|refresh_token|id_token|authorization|cookie' \
     "$smoke_dir/stdout" "$smoke_dir/stderr"; then
