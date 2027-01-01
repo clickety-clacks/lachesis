@@ -115,6 +115,22 @@ printf '\nSynthetic longer word: prezzlachesishostpost.\n' >>README.md
 commit_as_tester 'Plant a longer word containing the synthetic token' README.md
 expect_published v0.0.987606 host-substring
 
+# 7. A candidate whose startup diagnostic carries the synthetic host name
+# keeps that diagnostic's detail in the failure, with the name redacted. Make
+# the no-argument usage error exit with the wrong status so Check A reports it.
+sed -e 's/"The command must be serve\."/"The command must be serve on ZzLachesisHost."/' \
+  -e '0,/os\.Exit(2)/s//os.Exit(3)/' cmd/lachesis/main.go >"$scratch/main.go"
+cp "$scratch/main.go" cmd/lachesis/main.go
+grep -q 'serve on ZzLachesisHost' cmd/lachesis/main.go
+grep -q 'os.Exit(3)' cmd/lachesis/main.go
+commit_as_tester 'Plant the synthetic token in a startup diagnostic' cmd/lachesis/main.go
+expect_blocked v0.0.987607 host-diagnostic
+grep -q 'expected a usage error for .*exit status 3: .*The command must be serve on \[redacted\]\.' "$scratch/host-diagnostic.log"
+if grep -qi 'zzlachesishost' "$scratch/host-diagnostic.log"; then
+  echo 'Check A printed the synthetic host name in a startup diagnostic' >&2
+  exit 1
+fi
+
 if [ -e "$scratch/gh-called" ]; then
   echo 'dry run called the GitHub CLI:' >&2
   cat "$scratch/gh-called" >&2
