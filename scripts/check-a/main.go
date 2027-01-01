@@ -481,7 +481,7 @@ func (c *checker) checkAPI(surface, passage, path string) {
 }
 
 func (c *checker) checkPath(surface, passage, ref string) {
-	if ref == "" || strings.HasPrefix(ref, "/absolute/") {
+	if ref == "" {
 		return
 	}
 	if _, packaged := c.assets[strings.TrimPrefix(ref, "./")]; packaged || c.literals[ref] && !strings.Contains(ref, "/") {

@@ -39,7 +39,7 @@ func main() {
 	stateDir := fs.String("state-dir", filepath.Join(home, "Library", "Application Support", "Lachesis"), "absolute state directory")
 	listenPort := fs.Int("listen-port", 7843, "loopback listen port")
 	if fs.Parse(os.Args[2:]) != nil || fs.NArg() != 0 || !filepath.IsAbs(*stateDir) || *listenPort < 0 || *listenPort > 65535 {
-		startupError(teach.New(teach.InvalidRequest, "serve accepts only --state-dir with an absolute path and --listen-port from 0 through 65535.", "health", nil, map[string]any{}, nil, "run lachesis serve --state-dir /absolute/path"))
+		startupError(teach.New(teach.InvalidRequest, "serve accepts only --state-dir with an absolute path and --listen-port from 0 through 65535. Set STATE_DIR to the absolute path of your state directory before using the example.", "health", nil, map[string]any{}, nil, `run lachesis serve --state-dir "$STATE_DIR"`))
 		os.Exit(2)
 	}
 	svc, d := core.OpenService(*stateDir, []provider.Adapter{codex.New(nil), claude.New(nil)}, processcheck.PS{})
