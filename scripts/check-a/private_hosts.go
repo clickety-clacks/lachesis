@@ -64,15 +64,20 @@ func (hosts hostInventory) redactDiagnostic(text string) string {
 }
 
 func (c *checker) checkHosts(surface, location, passage string) bool {
-	found := false
 	for _, token := range hostToken.FindAllString(passage, -1) {
 		digest := sha256.Sum256([]byte(strings.ToLower(token)))
-		if c.hosts[digest] {
-			found = true
-			c.failures++
-			fmt.Fprintf(os.Stderr, "Check A %s: internal host name at %s (SHA-256 %x)\n",
-				c.hosts.redact(surface), c.hosts.redact(location), digest[:6])
+		if !c.hosts[digest] {
+			continue
 		}
+		passageDigest := sha256.Sum256([]byte(passage))
+		surface, location = c.hosts.redact(surface), c.hosts.redact(location)
+		if c.allows(passage, passageDigest) {
+			fmt.Printf("Check A allowed %s: internal host name at %s (passage sha256:%x)\n", surface, location, passageDigest)
+			return true
+		}
+		c.failures++
+		fmt.Fprintf(os.Stderr, "Check A %s: internal host name at %s (passage sha256:%x)\n", surface, location, passageDigest)
+		return true
 	}
-	return found
+	return false
 }

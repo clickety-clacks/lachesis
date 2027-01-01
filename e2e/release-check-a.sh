@@ -83,39 +83,52 @@ expect_published v0.0.987603 allowed
 grep -q '^Check A allowed README.md:.*docs/nonexistent-release-check-a.md' "$scratch/allowed.log"
 grep -q '^Check A allowed README.md:.*"/absolute/check-a/state"' "$scratch/allowed.log"
 
-# 4. An internal record ID in shipped text blocks the release even when its
-# passage is allowlisted.
+# 4. An internal record ID blocks release until its literal passage is allowed.
 record='Tracked as wi_0badc0de.'
 printf '%s\n' "$record" >>README.md
-printf '%s\n' "$record" >>scripts/check-a-allowlist.txt
-commit_as_tester 'Add an allowlisted internal record ID' README.md scripts/check-a-allowlist.txt
+commit_as_tester 'Add an internal record ID' README.md
 expect_blocked v0.0.987604 record-id
 grep -q '^Check A README.md:.*"wi_0badc0de": internal record ID' "$scratch/record-id.log"
+printf '%s\n' "$record" >>scripts/check-a-allowlist.txt
+commit_as_tester 'Allow the exact record ID passage' scripts/check-a-allowlist.txt
+expect_published v0.0.987605 record-id-allowed
+grep -q '^Check A allowed README.md:.*"wi_0badc0de"' "$scratch/record-id-allowed.log"
 
 # 5. A standalone, mixed-case synthetic host name blocks release and stays out
-# of the logs, even if the whole passage is allowlisted.
+# of the logs. Its diagnostic identifies the full digest of the passage.
 git show "$clean_commit:README.md" >README.md
 git show "$clean_commit:scripts/check-a-allowlist.txt" >scripts/check-a-allowlist.txt
 host_digest=$(printf '%s' 'zzlachesishost' | sha256sum)
 printf '%s\n' "${host_digest%% *}" >>scripts/check-a-private-hosts.txt
 host_passage='Synthetic host token: ZzLachesisHost.'
 printf '\n%s\n' "$host_passage" >>README.md
-printf '%s\n' "$host_passage" >>scripts/check-a-allowlist.txt
 commit_as_tester 'Plant a standalone synthetic host token' README.md scripts/check-a-allowlist.txt scripts/check-a-private-hosts.txt
-expect_blocked v0.0.987605 host-name
-grep -q '^Check A README.md: internal host name at line .* (SHA-256 ' "$scratch/host-name.log"
-if grep -qi 'zzlachesishost' "$scratch/host-name.log"; then
-  echo 'Check A printed the synthetic host name' >&2
-  exit 1
-fi
+expect_blocked v0.0.987606 host-name
+passage_digest=$(printf '%s' "$host_passage" | sha256sum)
+passage_digest=${passage_digest%% *}
+grep -q "^Check A README.md: internal host name at line .* (passage sha256:$passage_digest)" "$scratch/host-name.log"
 
-# 6. A longer word containing the synthetic name passes with the same inventory.
+# 6. A digest that includes the line ending cannot clear the same line.
+wrong_digest=$(printf '%s\n' "$host_passage" | sha256sum)
+printf 'sha256:%s\n' "${wrong_digest%% *}" >scripts/check-a-allowlist.txt
+commit_as_tester 'Allow the digest of different passage bytes' scripts/check-a-allowlist.txt
+expect_blocked v0.0.987607 host-wrong-digest
+grep -q "^Check A README.md: internal host name at line .* (passage sha256:$passage_digest)" "$scratch/host-wrong-digest.log"
+
+# 7. The exact passage digest clears the host finding without printing its text.
+printf 'sha256:%s\n' "$passage_digest" >scripts/check-a-allowlist.txt
+commit_as_tester 'Allow the exact synthetic host passage digest' scripts/check-a-allowlist.txt
+expect_published v0.0.987608 host-allowed
+grep -q "^Check A allowed README.md: internal host name at line .* (passage sha256:$passage_digest)" "$scratch/host-allowed.log"
+
+# 8. A longer word containing the synthetic name passes with the same inventory.
 git show "$clean_commit:README.md" >README.md
+git show "$clean_commit:scripts/check-a-allowlist.txt" >scripts/check-a-allowlist.txt
 printf '\nSynthetic longer word: prezzlachesishostpost.\n' >>README.md
-commit_as_tester 'Plant a longer word containing the synthetic token' README.md
-expect_published v0.0.987606 host-substring
+commit_as_tester 'Plant a longer word containing the synthetic token' README.md scripts/check-a-allowlist.txt
+expect_published v0.0.987609 host-substring
 
-# 7. A candidate whose startup diagnostic carries the synthetic host name
+# 9. A candidate whose startup diagnostic carries the synthetic host name
 # keeps that diagnostic's detail in the failure, with the name redacted. Make
 # the no-argument usage error exit with the wrong status so Check A reports it.
 sed -e 's/"The command must be serve\."/"The command must be serve on ZzLachesisHost."/' \
@@ -124,10 +137,11 @@ cp "$scratch/main.go" cmd/lachesis/main.go
 grep -q 'serve on ZzLachesisHost' cmd/lachesis/main.go
 grep -q 'os.Exit(3)' cmd/lachesis/main.go
 commit_as_tester 'Plant the synthetic token in a startup diagnostic' cmd/lachesis/main.go
-expect_blocked v0.0.987607 host-diagnostic
+expect_blocked v0.0.987610 host-diagnostic
 grep -q 'expected a usage error for .*exit status 3: .*The command must be serve on \[redacted\]\.' "$scratch/host-diagnostic.log"
-if grep -qi 'zzlachesishost' "$scratch/host-diagnostic.log"; then
-  echo 'Check A printed the synthetic host name in a startup diagnostic' >&2
+if grep -qi 'zzlachesishost' "$scratch/host-name.log" "$scratch/host-wrong-digest.log" \
+  "$scratch/host-allowed.log" "$scratch/host-diagnostic.log"; then
+  echo 'Check A printed the synthetic host name' >&2
   exit 1
 fi
 

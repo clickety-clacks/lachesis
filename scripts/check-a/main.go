@@ -4,6 +4,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +45,7 @@ type checker struct {
 	source    string
 	base      string
 	allow     map[string]bool
+	allowHash map[[sha256.Size]byte]bool
 	hosts     hostInventory
 	probeFlag func(string) bool
 	flags     map[string]bool
@@ -81,7 +84,8 @@ func run(ctx context.Context, args []string) (result error) {
 	}()
 	c := checker{
 		source: source, ctx: ctx, client: &http.Client{}, allow: map[string]bool{}, hosts: hosts,
-		flags: map[string]bool{}, literals: map[string]bool{}, routes: map[string]string{},
+		allowHash: map[[sha256.Size]byte]bool{},
+		flags:     map[string]bool{}, literals: map[string]bool{}, routes: map[string]string{},
 		web:    map[string]error{},
 		assets: map[string]bool{"lachesis": true, filepath.Base(linux): true, filepath.Base(darwin): true, "SHA256SUMS": false},
 	}
@@ -90,9 +94,17 @@ func run(ctx context.Context, args []string) (result error) {
 		return err
 	}
 	for _, passage := range strings.Split(string(allowlist), "\n") {
-		if passage != "" {
-			c.allow[passage] = true
+		if passage == "" {
+			continue
 		}
+		var digest [sha256.Size]byte
+		if text, ok := strings.CutPrefix(passage, "sha256:"); ok && len(text) == hex.EncodedLen(len(digest)) {
+			if _, err := hex.Decode(digest[:], []byte(text)); err == nil {
+				c.allowHash[digest] = true
+				continue
+			}
+		}
+		c.allow[passage] = true
 	}
 
 	linuxBytes, err := os.ReadFile(linux)
@@ -121,9 +133,13 @@ func run(ctx context.Context, args []string) (result error) {
 	return nil
 }
 
+func (c *checker) allows(passage string, digest [sha256.Size]byte) bool {
+	return c.allow[passage] || c.allowHash[digest]
+}
+
 func (c *checker) finding(surface, passage, ref string, err error) {
 	cleanSurface, cleanPassage, cleanRef := c.hosts.redact(surface), c.hosts.redact(passage), c.hosts.redact(ref)
-	if c.allow[passage] && !recordID.MatchString(passage) {
+	if c.allows(passage, sha256.Sum256([]byte(passage))) {
 		fmt.Printf("Check A allowed %s: %q in %q\n", cleanSurface, cleanRef, cleanPassage)
 		return
 	}
