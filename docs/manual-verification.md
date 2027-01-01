@@ -54,8 +54,9 @@ for structured help or errors it is the decoded string. The file starts empty.
 Internal record IDs always fail.
 
 Check A matches whole words against the lowercase SHA-256 host inventory in
-`scripts/check-a-private-hosts.txt`. Internal host names always fail, and the
-diagnostic shows the location and a digest prefix to keep the name out of logs.
+`scripts/check-a-private-hosts.txt`, which covers the listed hosts and devices.
+Internal host names always fail, and the diagnostic shows the location and a
+digest prefix to keep the name out of logs.
 
 On x86-64 Linux, run `./e2e/release-check-a.sh` to exercise the passing and
 failing dry-run paths with local tags in a disposable clone of the current commit.

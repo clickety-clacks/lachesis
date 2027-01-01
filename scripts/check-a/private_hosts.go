@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 )
 
 var hostToken = regexp.MustCompile(`[A-Za-z]+`)
+var quotedDiagnostic = regexp.MustCompile(`"(?:[^"\\\r\n]|\\[^\r\n])*"`)
 
 type hostInventory map[[sha256.Size]byte]bool
 
@@ -43,6 +45,22 @@ func (hosts hostInventory) redact(text string) string {
 		}
 		return token
 	})
+}
+
+// Candidate errors can include JSON strings. Decode those before matching so a
+// preceding JSON escape (such as a newline) cannot mask the start of a word.
+func (hosts hostInventory) redactDiagnostic(text string) string {
+	return hosts.redact(quotedDiagnostic.ReplaceAllStringFunc(text, func(quoted string) string {
+		var decoded string
+		if err := json.Unmarshal([]byte(quoted), &decoded); err != nil {
+			return quoted
+		}
+		if redacted := hosts.redact(decoded); redacted != decoded {
+			encoded, _ := json.Marshal(redacted)
+			return string(encoded)
+		}
+		return quoted
+	}))
 }
 
 func (c *checker) checkHosts(surface, location, passage string) bool {

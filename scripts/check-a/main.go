@@ -76,7 +76,7 @@ func run(ctx context.Context, args []string) (result error) {
 	}
 	defer func() {
 		if result != nil {
-			result = errors.New(hosts.redact(result.Error()))
+			result = errors.New(hosts.redactDiagnostic(result.Error()))
 		}
 	}()
 	c := checker{
@@ -248,7 +248,7 @@ func (c *checker) checkCandidate(binary string, notes []string) error {
 		output, err := newCommand(args...).CombinedOutput()
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != 2 {
-			return fmt.Errorf("expected a usage error for %q, got %v", args, err)
+			return fmt.Errorf("expected a usage error for %q, got %v: %s", args, err, output)
 		}
 		startup = append(startup, string(output))
 	}
@@ -269,6 +269,8 @@ func (c *checker) checkCandidate(binary string, notes []string) error {
 	}
 
 	cmd := newCommand("serve", "--state-dir", filepath.Join(scratch, "state"), "--listen-port", "0")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -291,7 +293,7 @@ func (c *checker) checkCandidate(binary string, notes []string) error {
 		select {
 		case err := <-exited:
 			exited <- err
-			return fmt.Errorf("candidate exited before listening: %v", err)
+			return fmt.Errorf("candidate exited before listening: %v: %s", err, stderr.String())
 		case <-c.ctx.Done():
 			return c.ctx.Err()
 		case <-time.After(50 * time.Millisecond):
