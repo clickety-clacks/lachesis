@@ -1,4 +1,7 @@
 #!/bin/sh
+# Release journey for Check A: run the ordinary release script in --dry-run on
+# local tags in a disposable clone and check that only a candidate whose
+# shipped text resolves reaches the publish step.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -8,32 +11,84 @@ trap 'exit 1' HUP INT TERM
 git clone --quiet --shared --no-tags . "$scratch/repo"
 cd "$scratch/repo"
 
-pass_tag=v0.0.987601
-fail_tag=v0.0.987602
+# A dry run must never reach the GitHub CLI. Put a stand-in first on PATH that
+# records any call.
+mkdir "$scratch/bin"
+cat >"$scratch/bin/gh" <<EOF
+#!/bin/sh
+echo "\$*" >>"$scratch/gh-called"
+exit 1
+EOF
+chmod +x "$scratch/bin/gh"
+PATH=$scratch/bin:$PATH
 
-git tag "$pass_tag"
-./scripts/release.sh --dry-run "$pass_tag" >"$scratch/pass.log" 2>&1 || {
-  cat "$scratch/pass.log"
-  exit 1
+# commit_as_tester <message> <file>...
+commit_as_tester() {
+  message=$1
+  shift
+  git add "$@"
+  git -c user.name='Release test' -c user.email='release-test@example.invalid' \
+    commit --quiet -m "$message"
 }
-cat "$scratch/pass.log"
-grep -q '^Check A passed$' "$scratch/pass.log"
-grep -q "^dry-run: would publish $pass_tag " "$scratch/pass.log"
 
-printf '\n[Broken reference](docs/nonexistent-release-check-a.md)\n' >>README.md
-git add README.md
-git -c user.name='Release test' -c user.email='release-test@example.invalid' \
-  commit --quiet -m 'Add a broken README reference for Check A'
-git tag "$fail_tag"
-if ./scripts/release.sh --dry-run "$fail_tag" >"$scratch/fail.log" 2>&1; then
-  cat "$scratch/fail.log"
-  echo 'expected Check A to reject the broken reference' >&2
-  exit 1
-fi
-cat "$scratch/fail.log"
-grep -q '^Check A README.md:.*docs/nonexistent-release-check-a.md' "$scratch/fail.log"
-if grep -q '^dry-run: would publish' "$scratch/fail.log"; then
-  echo 'failed candidate made it through Check A' >&2
+# release <tag> <log name>: tag HEAD and dry-run the release. Returns the
+# script's exit status; the log is always shown.
+release() {
+  git tag "$1"
+  status=0
+  ./scripts/release.sh --dry-run "$1" >"$scratch/$2.log" 2>&1 || status=$?
+  cat "$scratch/$2.log"
+  return "$status"
+}
+
+expect_published() {
+  release "$1" "$2" || {
+    echo "expected $1 to pass Check A" >&2
+    exit 1
+  }
+  grep -q '^Check A passed$' "$scratch/$2.log"
+  grep -q "^dry-run: would publish $1 " "$scratch/$2.log"
+}
+
+expect_blocked() {
+  if release "$1" "$2"; then
+    echo "expected Check A to reject $1" >&2
+    exit 1
+  fi
+  if grep -q -e '^Check A passed$' -e '^dry-run: would publish' "$scratch/$2.log"; then
+    echo "failed candidate $1 made it through Check A" >&2
+    exit 1
+  fi
+}
+
+# 1. The current tree passes and reaches the publish step.
+expect_published v0.0.987601 pass
+
+# 2. A broken README reference blocks the release and names the passage.
+broken='[Broken reference](docs/nonexistent-release-check-a.md)'
+printf '\n%s\n' "$broken" >>README.md
+commit_as_tester 'Add a broken README reference for Check A' README.md
+expect_blocked v0.0.987602 broken-link
+grep -q '^Check A README.md:.*docs/nonexistent-release-check-a.md' "$scratch/broken-link.log"
+
+# 3. An exact-passage allowlist entry clears that finding.
+printf '%s\n' "$broken" >>scripts/check-a-allowlist.txt
+commit_as_tester 'Allow the broken README reference' scripts/check-a-allowlist.txt
+expect_published v0.0.987603 allowed
+grep -q '^Check A allowed README.md:.*docs/nonexistent-release-check-a.md' "$scratch/allowed.log"
+
+# 4. An internal record ID in shipped text blocks the release even when its
+# passage is allowlisted.
+record='Tracked as wi_0badc0de.'
+printf '%s\n' "$record" >>README.md
+printf '%s\n' "$record" >>scripts/check-a-allowlist.txt
+commit_as_tester 'Add an allowlisted internal record ID' README.md scripts/check-a-allowlist.txt
+expect_blocked v0.0.987604 record-id
+grep -q '^Check A README.md:.*"wi_0badc0de": internal record ID' "$scratch/record-id.log"
+
+if [ -e "$scratch/gh-called" ]; then
+  echo 'dry run called the GitHub CLI:' >&2
+  cat "$scratch/gh-called" >&2
   exit 1
 fi
 echo 'Release Check A journey passed'
