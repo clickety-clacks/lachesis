@@ -64,18 +64,23 @@ expect_blocked() {
 # 1. The current tree passes and reaches the publish step.
 expect_published v0.0.987601 pass
 
-# 2. A broken README reference blocks the release and names the passage.
+# 2. Broken README references block the release and name their passages:
+# a relative link and an absolute path that resolve nowhere in the tagged
+# tree or package.
 broken='[Broken reference](docs/nonexistent-release-check-a.md)'
-printf '\n%s\n' "$broken" >>README.md
-commit_as_tester 'Add a broken README reference for Check A' README.md
+absolute='State lives in /absolute/check-a/state.'
+printf '\n%s\n%s\n' "$broken" "$absolute" >>README.md
+commit_as_tester 'Add broken README references for Check A' README.md
 expect_blocked v0.0.987602 broken-link
 grep -q '^Check A README.md:.*docs/nonexistent-release-check-a.md' "$scratch/broken-link.log"
+grep -q '^Check A README.md:.*"/absolute/check-a/state": path does not exist' "$scratch/broken-link.log"
 
-# 3. An exact-passage allowlist entry clears that finding.
-printf '%s\n' "$broken" >>scripts/check-a-allowlist.txt
-commit_as_tester 'Allow the broken README reference' scripts/check-a-allowlist.txt
+# 3. Exact-passage allowlist entries clear those findings.
+printf '%s\n%s\n' "$broken" "$absolute" >>scripts/check-a-allowlist.txt
+commit_as_tester 'Allow the broken README references' scripts/check-a-allowlist.txt
 expect_published v0.0.987603 allowed
 grep -q '^Check A allowed README.md:.*docs/nonexistent-release-check-a.md' "$scratch/allowed.log"
+grep -q '^Check A allowed README.md:.*"/absolute/check-a/state"' "$scratch/allowed.log"
 
 # 4. An internal record ID in shipped text blocks the release even when its
 # passage is allowlisted.
