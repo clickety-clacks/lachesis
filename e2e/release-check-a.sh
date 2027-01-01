@@ -62,6 +62,7 @@ expect_blocked() {
 }
 
 # 1. The current tree passes and reaches the publish step.
+clean_commit=$(git rev-parse HEAD)
 expect_published v0.0.987601 pass
 
 # 2. Broken README references block the release and name their passages:
@@ -90,6 +91,29 @@ printf '%s\n' "$record" >>scripts/check-a-allowlist.txt
 commit_as_tester 'Add an allowlisted internal record ID' README.md scripts/check-a-allowlist.txt
 expect_blocked v0.0.987604 record-id
 grep -q '^Check A README.md:.*"wi_0badc0de": internal record ID' "$scratch/record-id.log"
+
+# 5. A standalone, mixed-case synthetic host name blocks release and stays out
+# of the logs, even if the whole passage is allowlisted.
+git show "$clean_commit:README.md" >README.md
+git show "$clean_commit:scripts/check-a-allowlist.txt" >scripts/check-a-allowlist.txt
+host_digest=$(printf '%s' 'zzlachesishost' | sha256sum)
+printf '%s\n' "${host_digest%% *}" >>scripts/check-a-private-hosts.txt
+host_passage='Synthetic host token: ZzLachesisHost.'
+printf '\n%s\n' "$host_passage" >>README.md
+printf '%s\n' "$host_passage" >>scripts/check-a-allowlist.txt
+commit_as_tester 'Plant a standalone synthetic host token' README.md scripts/check-a-allowlist.txt scripts/check-a-private-hosts.txt
+expect_blocked v0.0.987605 host-name
+grep -q '^Check A README.md: internal host name at line .* (SHA-256 ' "$scratch/host-name.log"
+if grep -qi 'zzlachesishost' "$scratch/host-name.log"; then
+  echo 'Check A printed the synthetic host name' >&2
+  exit 1
+fi
+
+# 6. A longer word containing the synthetic name passes with the same inventory.
+git show "$clean_commit:README.md" >README.md
+printf '\nSynthetic longer word: prezzlachesishostpost.\n' >>README.md
+commit_as_tester 'Plant a longer word containing the synthetic token' README.md
+expect_published v0.0.987606 host-substring
 
 if [ -e "$scratch/gh-called" ]; then
   echo 'dry run called the GitHub CLI:' >&2

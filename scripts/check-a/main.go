@@ -43,6 +43,7 @@ type checker struct {
 	source    string
 	base      string
 	allow     map[string]bool
+	hosts     hostInventory
 	probeFlag func(string) bool
 	flags     map[string]bool
 	literals  map[string]bool
@@ -64,13 +65,22 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, args []string) error {
+func run(ctx context.Context, args []string) (result error) {
 	if len(args) < 4 || len(args) > 5 {
 		return errors.New("expected source directory, public repository URL, Linux binary, Darwin binary and optional notes")
 	}
 	source, repoURL, linux, darwin := args[0], args[1], args[2], args[3]
+	hosts, err := loadHostInventory(filepath.Join(source, "scripts/check-a-private-hosts.txt"))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if result != nil {
+			result = errors.New(hosts.redact(result.Error()))
+		}
+	}()
 	c := checker{
-		source: source, ctx: ctx, client: &http.Client{}, allow: map[string]bool{},
+		source: source, ctx: ctx, client: &http.Client{}, allow: map[string]bool{}, hosts: hosts,
 		flags: map[string]bool{}, literals: map[string]bool{}, routes: map[string]string{},
 		web:    map[string]error{},
 		assets: map[string]bool{"lachesis": true, filepath.Base(linux): true, filepath.Base(darwin): true, "SHA256SUMS": false},
@@ -112,12 +122,13 @@ func run(ctx context.Context, args []string) error {
 }
 
 func (c *checker) finding(surface, passage, ref string, err error) {
+	cleanSurface, cleanPassage, cleanRef := c.hosts.redact(surface), c.hosts.redact(passage), c.hosts.redact(ref)
 	if c.allow[passage] && !recordID.MatchString(passage) {
-		fmt.Printf("Check A allowed %s: %q in %q\n", surface, ref, passage)
+		fmt.Printf("Check A allowed %s: %q in %q\n", cleanSurface, cleanRef, cleanPassage)
 		return
 	}
 	c.failures++
-	fmt.Fprintf(os.Stderr, "Check A %s: %q: %v; passage %q\n", surface, ref, err, passage)
+	fmt.Fprintf(os.Stderr, "Check A %s: %q: %s; passage %q\n", cleanSurface, cleanRef, c.hosts.redact(err.Error()), cleanPassage)
 }
 
 func references(s string, pattern *regexp.Regexp) []string {
@@ -141,7 +152,8 @@ func (c *checker) checkEmbedded(linux, darwin []byte) error {
 			if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return nil
 			}
-			file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+			positions := token.NewFileSet()
+			file, err := parser.ParseFile(positions, path, nil, parser.SkipObjectResolution)
 			if err != nil {
 				return err
 			}
@@ -156,6 +168,11 @@ func (c *checker) checkEmbedded(linux, darwin []byte) error {
 				}
 				inLinux := bytes.Contains(linux, []byte(value))
 				inDarwin := bytes.Contains(darwin, []byte(value))
+				if inLinux || inDarwin {
+					position := positions.Position(lit.Pos())
+					relative := strings.TrimPrefix(path, c.source+string(filepath.Separator))
+					c.checkHosts("embedded string", fmt.Sprintf("%s:%d:%d", relative, position.Line, position.Column), value)
+				}
 				if inLinux && inDarwin {
 					c.literals[value] = true
 				}
@@ -231,7 +248,7 @@ func (c *checker) checkCandidate(binary string, notes []string) error {
 		output, err := newCommand(args...).CombinedOutput()
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != 2 {
-			return fmt.Errorf("expected a usage error for %q, got %v: %s", args, err, output)
+			return fmt.Errorf("expected a usage error for %q, got %v", args, err)
 		}
 		startup = append(startup, string(output))
 	}
@@ -252,8 +269,6 @@ func (c *checker) checkCandidate(binary string, notes []string) error {
 	}
 
 	cmd := newCommand("serve", "--state-dir", filepath.Join(scratch, "state"), "--listen-port", "0")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -276,7 +291,7 @@ func (c *checker) checkCandidate(binary string, notes []string) error {
 		select {
 		case err := <-exited:
 			exited <- err
-			return fmt.Errorf("candidate exited before listening: %v: %s", err, stderr.String())
+			return fmt.Errorf("candidate exited before listening: %v", err)
 		case <-c.ctx.Done():
 			return c.ctx.Err()
 		case <-time.After(50 * time.Millisecond):
@@ -312,17 +327,20 @@ func (c *checker) checkCandidate(binary string, notes []string) error {
 		c.helpTopic = strings.TrimPrefix(topic.Path, "/api/v1/help/")
 	}
 	for _, path := range slices.Sorted(maps.Keys(pages)) {
-		if err := c.checkJSON(path, pages[path]); err != nil {
+		if _, err := c.checkJSON(path, pages[path]); err != nil {
 			return err
 		}
 	}
 	for i, label := range []string{"no arguments", "bad command", "bad flag"} {
 		output := startup[i]
 		surface := "startup (" + label + ")"
-		if err := c.checkJSON(surface, []byte(output)); err != nil {
+		hasHost, err := c.checkJSON(surface, []byte(output))
+		if err != nil {
 			return err
 		}
-		fmt.Printf("Check A %s: %s", surface, output)
+		if !hasHost {
+			fmt.Printf("Check A %s: %s", surface, output)
+		}
 	}
 	fmt.Printf("Check A fetched the help index and %d topics\n", len(index.Topics))
 	if err := c.checkMarkdown(filepath.Join(c.source, "README.md"), "README.md"); err != nil {
@@ -548,23 +566,26 @@ func (c *checker) checkPaths(surface, passage, text string) {
 	}
 }
 
-func (c *checker) checkJSON(surface string, body []byte) error {
+func (c *checker) checkJSON(surface string, body []byte) (hasHost bool, err error) {
 	var value any
 	if err := json.Unmarshal(body, &value); err != nil {
-		return fmt.Errorf("decode %s: %w", surface, err)
+		return false, fmt.Errorf("decode %s: %w", surface, err)
 	}
-	var walk func(any)
-	walk = func(value any) {
+	var walk func(any, string)
+	walk = func(value any, location string) {
 		switch v := value.(type) {
 		case string:
+			hasHost = c.checkHosts(surface, location, v) || hasHost
 			c.checkText(surface, v)
 			c.checkPaths(surface, v, v)
 		case []any:
-			for _, item := range v {
-				walk(item)
+			for i, item := range v {
+				walk(item, fmt.Sprintf("%s[%d]", location, i))
 			}
 		case map[string]any:
 			for _, key := range slices.Sorted(maps.Keys(v)) {
+				field := location + "." + key
+				hasHost = c.checkHosts(surface, field+" (key)", key) || hasHost
 				for _, ref := range references(key, recordID) {
 					c.finding(surface, key, ref, errors.New("internal record ID"))
 				}
@@ -575,12 +596,12 @@ func (c *checker) checkJSON(surface string, body []byte) error {
 						}
 					}
 				}
-				walk(v[key])
+				walk(v[key], field)
 			}
 		}
 	}
-	walk(value)
-	return nil
+	walk(value, "$")
+	return hasHost, nil
 }
 
 func (c *checker) checkMarkdown(path, name string) error {
@@ -591,6 +612,7 @@ func (c *checker) checkMarkdown(path, name string) error {
 	var fence string
 	for i, line := range strings.Split(string(body), "\n") {
 		surface := fmt.Sprintf("%s:%d", name, i+1)
+		c.checkHosts(name, fmt.Sprintf("line %d", i+1), line)
 		if language, ok := strings.CutPrefix(strings.TrimSpace(line), "```"); ok {
 			if fence == "" {
 				fence = strings.TrimSpace(language) + " code"
