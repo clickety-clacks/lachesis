@@ -103,7 +103,7 @@ func TestKeychainSourceTeachesFileOnlyRemedies(t *testing.T) {
 		t.Fatalf("adopt body = %#v", detail.Remedy.Calls[1].Body)
 	}
 	source, ok := body["source"].(map[string]any)
-	if !ok || source["kind"] != "home" || source["path"] != "/absolute/provider/home" {
+	if !ok || source["kind"] != "home" || source["path"] != "<absolute-provider-home>" {
 		t.Fatalf("source remedy = %#v", body["source"])
 	}
 }

@@ -14,10 +14,10 @@ Build and verify:
 ./scripts/verify.sh
 ```
 
-Run:
+Set `STATE_DIR` to the absolute path of your private state directory, then run:
 
 ```sh
-./lachesis serve --state-dir /absolute/private/state
+./lachesis serve --state-dir "$STATE_DIR"
 ```
 
 The service listens only on `127.0.0.1:7843`. Start with `GET /api/v1/help`.

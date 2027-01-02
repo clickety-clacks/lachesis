@@ -75,6 +75,32 @@ build darwin arm64
   LC_ALL=C sha256sum "lachesis_${tag}_darwin_arm64" "lachesis_${tag}_linux_amd64" >SHA256SUMS
 )
 
+set -- "$source_dir" "https://github.com/$github_repo" \
+  "$release_dir/lachesis_${tag}_linux_amd64" "$release_dir/lachesis_${tag}_darwin_arm64"
+if [ "$dry_run" = false ]; then
+  remote_commit=$(gh api "repos/$github_repo/commits/refs%2Ftags%2F$tag" --jq .sha)
+  if [ "$remote_commit" != "$commit" ]; then
+    echo "Check A: local and GitHub tags point to different commits: $tag" >&2
+    exit 1
+  fi
+  gh api --method POST "repos/$github_repo/releases/generate-notes" \
+    -f tag_name="$tag" -f target_commitish="$commit" --jq .body >"$release_dir/notes.md"
+  set -- "$@" "$release_dir/notes.md"
+fi
+
+echo "Check A: checking $tag from $commit"
+(
+  cd "$release_dir"
+  LC_ALL=C sha256sum -c SHA256SUMS
+  cat SHA256SUMS
+)
+(
+  cd "$source_dir"
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -buildvcs=false -trimpath -o "$release_dir/check-a" ./scripts/check-a
+)
+"$release_dir/check-a" "$@"
+
 if [ "$dry_run" = true ]; then
   echo "dry-run: built $tag from $commit"
   cat "$release_dir/SHA256SUMS"
@@ -87,6 +113,6 @@ gh release create "$tag" \
   "$release_dir/lachesis_${tag}_darwin_arm64" \
   "$release_dir/SHA256SUMS" \
   --verify-tag \
-  --generate-notes \
+  --notes-file "$release_dir/notes.md" \
   --title "$tag" \
   --repo "$github_repo"

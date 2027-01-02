@@ -189,11 +189,11 @@ func fileOnlySourceDetail(p model.Provider, label, sourceKind string) *model.Err
 		teach.KeychainSourceUnsupported,
 		"Keychain account sources are outside the file-only MVP.",
 		"adopt",
-		[]model.Prerequisite{{Code: "FILE_CREDENTIAL_HOME", Description: "Use onboarding or an explicit provider home.", Met: false}},
+		[]model.Prerequisite{{Code: "FILE_CREDENTIAL_HOME", Description: "Use onboarding or replace <absolute-provider-home> with the absolute path to your provider home.", Met: false}},
 		map[string]any{"provider": p, "source_kind": sourceKind, "mvp_store_kind": "file"},
 		[]model.RemedyCall{
 			{Method: "POST", Path: "/api/v1/accounts", Body: map[string]any{"provider": p, "label": label}},
-			{Method: "POST", Path: "/api/v1/accounts/adopt", Body: map[string]any{"provider": p, "label": label, "source": map[string]any{"kind": "home", "path": "/absolute/provider/home"}}},
+			{Method: "POST", Path: "/api/v1/accounts/adopt", Body: map[string]any{"provider": p, "label": label, "source": map[string]any{"kind": "home", "path": "<absolute-provider-home>"}}},
 		},
 	)
 }

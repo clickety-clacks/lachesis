@@ -34,3 +34,31 @@ On a submission client, set `ORG_E2E_RUNNER` to the absolute path of the
 shared `org-e2e` script. Run `./e2e/run linux` to initialize its scaffold and
 submit the same binaries and journey to a disposable Linux guest. The allocation owns the guest
 and releases it after the run. Only the journey and its inputs are staged.
+
+## Release Check A
+
+`./scripts/release.sh` runs Check A on the two tagged candidate binaries, the
+README from the tag, and the generated GitHub release notes before publishing.
+It prints both candidate hashes and verifies them against `SHA256SUMS`. Check A
+reads the Linux binary’s help and startup errors in an isolated environment,
+compares the binaries’ embedded references, and checks public links without a
+login. `--dry-run` runs the same candidate and README checks without GitHub CLI
+access or generated notes. Both modes need public network access.
+
+When Check A fails, read the surface, unresolved reference, and quoted passage in
+the output. Fix the passage in the source and build from the corrected tag. The
+repository owner alone may add an exception to `scripts/check-a-allowlist.txt`.
+Each entry is a complete passage, one per line, exactly as printed inside the
+quotes after decoding any escapes. For Markdown this is the original line, and
+for structured help or errors it is the decoded string. The file starts empty.
+The repository owner can also use `sha256:<64 hex characters>` for the exact
+passage bytes, without a line ending for Markdown. Both forms apply to every
+finding, including internal record IDs.
+
+Check A matches whole words against the lowercase SHA-256 host inventory in
+`scripts/check-a-private-hosts.txt`, which covers the listed hosts and devices.
+For a host-name finding, use the full passage digest printed in the diagnostic
+to keep the machine name out of the repository and logs.
+
+On x86-64 Linux, run `./e2e/release-check-a.sh` to exercise the passing and
+failing dry-run paths with local tags in a disposable clone of the current commit.
